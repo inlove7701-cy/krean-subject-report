@@ -1,177 +1,384 @@
-import streamlit as st
-import google.generativeai as genai
+import { useState, useEffect } from "react";
 
-# --- 1. 페이지 설정 ---
-st.set_page_config(
-    page_title="2025 국어 세특 메이트 (커리큘럼 ver)",
-    page_icon="✍️",
-    layout="centered"
-)
+const GRADES = ["A", "B", "C", "D", "E"];
+const ROLES = ["브레인", "리더", "메이커", "서포터", "탐구"];
+const SKILLS = ["읽기", "쓰기", "말하기", "듣기"];
+const LEADS = ["리드", "따라감", "상황따라"];
 
-# --- 2. [디자인] 스타일 설정 ---
-st.markdown("""
-    <style>
-    html, body, [class*="css"] { font-family: 'Pretendard', sans-serif; }
-    .stTextArea textarea { border-radius: 12px; border: 1px solid rgba(85, 124, 100, 0.2); background-color: #FAFCFA; }
-    h1 { font-weight: 700; color: #2F4F3A; } 
-    .stButton button { background-color: #557C64 !important; color: white !important; border-radius: 10px; font-weight: bold; width: 100%; padding: 0.8rem; }
-    .stButton button:hover { background-color: #3E5F4A !important; transform: scale(1.01); }
-    .guide-box { background-color: #F7F9F8; padding: 20px; border-radius: 12px; border: 1px solid #E0E5E2; margin-bottom: 25px; font-size: 14px; color: #444; }
-    .count-box { background-color: #E3EBE6; color: #2F4F3A; padding: 12px; border-radius: 8px; font-weight: bold; text-align: right; border: 1px solid #C4D7CD; }
-    .semester-header { color: #2F4F3A; font-weight: bold; margin-bottom: 5px; border-bottom: 2px solid #557C64; display: inline-block; }
-    
-    /* 라디오 버튼 스타일 */
-    div[data-testid="stRadio"] { background-color: transparent; }
-    div[data-testid="stRadio"] > div[role="radiogroup"] { display: flex; gap: 10px; }
-    div[data-testid="stRadio"] > div[role="radiogroup"] > label {
-        flex-grow: 1; background-color: #FFFFFF; border: 1px solid #E0E5E2; border-radius: 8px; padding: 10px; justify-content: center;
+const SAMPLE_NAMES = [
+  "김민준","이서준","박지호","최현우","정우진","한승민","오동현","신재원","임준혁","강민재",
+  "윤성훈","장현수","홍준서","노태양","문지훈","배성민","권도윤","남기현","유재혁","조원준",
+  "서동현","심준호","황재원","전민혁","안성준","송재현","류도현","엄태준","원민서","곽재영"
+];
+
+const TEAM_COLORS = [
+  { border: "#c2255c", bg: "#fff0f6", text: "#c2255c", emoji: "🔴" },
+  { border: "#e8590c", bg: "#fff4e6", text: "#e8590c", emoji: "🟠" },
+  { border: "#2f9e44", bg: "#ebfbee", text: "#2f9e44", emoji: "🟢" },
+  { border: "#1971c2", bg: "#e7f5ff", text: "#1971c2", emoji: "🔵" },
+  { border: "#7048e8", bg: "#f3f0ff", text: "#7048e8", emoji: "🟣" },
+  { border: "#e67700", bg: "#fff9db", text: "#e67700", emoji: "🟡" },
+];
+
+const ROLE_STYLES = {
+  브레인: { bg: "#e7f5ff", color: "#1971c2" },
+  리더: { bg: "#fff4e6", color: "#e8590c" },
+  메이커: { bg: "#fff0f6", color: "#c2255c" },
+  서포터: { bg: "#ebfbee", color: "#2f9e44" },
+  탐구: { bg: "#f3f0ff", color: "#7048e8" },
+};
+
+const GRADE_STYLES = {
+  A: { bg: "#fff5f5", color: "#e03131" },
+  B: { bg: "#fff4e6", color: "#f76707" },
+  C: { bg: "#ebfbee", color: "#2f9e44" },
+  D: { bg: "#e7f5ff", color: "#1971c2" },
+  E: { bg: "#f3f0ff", color: "#7048e8" },
+};
+
+function makeSampleStudents() {
+  return SAMPLE_NAMES.map((name, i) => ({
+    id: i,
+    num: i + 1,
+    name,
+    grade: GRADES[Math.floor(i / 6)],
+    role: ROLES[i % 5],
+    skill: SKILLS[i % 4],
+    lead: LEADS[i % 3],
+    team: null,
+  }));
+}
+
+// ─── FORM TAB ──────────────────────────────────────────────
+function FormTab({ onSubmit }) {
+  const [step, setStep] = useState(1);
+  const [done, setDone] = useState(false);
+  const [form, setForm] = useState({ name: "", num: "", skill: "", study: "", role: "", lead: "", friend1: "", friend2: "", avoid: "" });
+
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const progress = step * 25;
+
+  const RadioGroup = ({ name, options, icons }) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {options.map((opt, i) => (
+        <label key={opt} style={{
+          display: "flex", alignItems: "center", gap: 10, padding: "10px 14px",
+          borderRadius: 10, border: `1.5px solid ${form[name] === opt ? "#3b5bdb" : "#e2e8f0"}`,
+          background: form[name] === opt ? "#e8edff" : "#fff", cursor: "pointer", fontSize: 14,
+        }}>
+          <input type="radio" name={name} checked={form[name] === opt} onChange={() => set(name, opt)}
+            style={{ accentColor: "#3b5bdb", width: 16, height: 16 }} />
+          {icons?.[i]} {opt}
+        </label>
+      ))}
+    </div>
+  );
+
+  const Btn = ({ children, onClick, secondary }) => (
+    <button onClick={onClick} style={{
+      flex: 1, padding: "12px 0", borderRadius: 10, border: "none", cursor: "pointer",
+      background: secondary ? "#e2e8f0" : "#3b5bdb", color: secondary ? "#1a1a2e" : "#fff",
+      fontWeight: 700, fontSize: 15, fontFamily: "inherit",
+    }}>{children}</button>
+  );
+
+  const submit = () => {
+    onSubmit({ ...form });
+    setDone(true);
+  };
+
+  if (done) return (
+    <div style={{ background: "#fff", borderRadius: 16, padding: 32, boxShadow: "0 4px 24px rgba(59,91,219,.1)", textAlign: "center" }}>
+      <div style={{ fontSize: 56, marginBottom: 12 }}>🎉</div>
+      <div style={{ fontSize: 22, fontWeight: 700, color: "#3b5bdb", marginBottom: 8 }}>제출 완료!</div>
+      <div style={{ color: "#6b7280", fontSize: 14 }}>선생님께서 모둠을 구성할 때 참고할게요.<br />잠시 후 모둠 발표가 있을 거예요!</div>
+      <div style={{ marginTop: 24, padding: 16, background: "#e8edff", borderRadius: 12, fontSize: 14, color: "#3b5bdb" }}>
+        📖 <strong>오늘의 영어 한마디</strong><br /><br />
+        <em style={{ fontSize: 16 }}>"Every expert was once a beginner."</em><br />
+        <span style={{ color: "#6b7280" }}>모든 전문가도 처음에는 초보자였다.</span>
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{ background: "#fff", borderRadius: 16, padding: 28, boxShadow: "0 4px 24px rgba(59,91,219,.1)" }}>
+      <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 4 }}>📝 영어 수업 모둠 구성 설문</div>
+      <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 14 }}>1학년 영어 | 선생님께서 모둠 구성 시 활용합니다</div>
+      <div style={{ height: 6, background: "#e2e8f0", borderRadius: 3, marginBottom: 20 }}>
+        <div style={{ height: "100%", width: `${progress}%`, background: "#3b5bdb", borderRadius: 3, transition: "width .3s" }} />
+      </div>
+
+      {step === 1 && (
+        <>
+          <div style={{ marginBottom: 16 }}>
+            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 6 }}>이름 <span style={{ color: "#f76707" }}>*</span></label>
+            <input value={form.name} onChange={e => set("name", e.target.value)} placeholder="본명을 입력하세요"
+              style={{ width: "100%", padding: "10px 14px", borderRadius: 10, border: "1.5px solid #e2e8f0", fontSize: 14, fontFamily: "inherit", outline: "none" }} />
+          </div>
+          <div style={{ marginBottom: 20 }}>
+            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 6 }}>번호 <span style={{ color: "#f76707" }}>*</span></label>
+            <input type="number" value={form.num} onChange={e => set("num", e.target.value)} placeholder="출석 번호"
+              style={{ width: "100%", padding: "10px 14px", borderRadius: 10, border: "1.5px solid #e2e8f0", fontSize: 14, fontFamily: "inherit", outline: "none" }} />
+          </div>
+          <Btn onClick={() => { if (!form.name) { alert("이름을 입력해주세요!"); return; } setStep(2); }}>다음 →</Btn>
+        </>
+      )}
+
+      {step === 2 && (
+        <>
+          <div style={{ marginBottom: 16 }}>
+            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 8 }}>내가 가장 잘하는 영어 활동은? <span style={{ color: "#f76707" }}>*</span></label>
+            <RadioGroup name="skill" options={["읽기 (Reading)", "쓰기 (Writing)", "말하기 (Speaking)", "듣기 (Listening)"]} icons={["📖","✏️","🎤","👂"]} />
+          </div>
+          <div style={{ marginBottom: 20 }}>
+            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 8 }}>영어 공부할 때 주로 어떻게 하나요? <span style={{ color: "#f76707" }}>*</span></label>
+            <RadioGroup name="study" options={["혼자 문제 풀고 분석한다","친구와 같이 공부한다","영어 영상을 즐겨 본다","단어·문법 위주로 외운다"]} />
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            <Btn secondary onClick={() => setStep(1)}>← 이전</Btn>
+            <Btn onClick={() => setStep(3)}>다음 →</Btn>
+          </div>
+        </>
+      )}
+
+      {step === 3 && (
+        <>
+          <div style={{ marginBottom: 16 }}>
+            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 8 }}>모둠 활동에서 나는 주로? <span style={{ color: "#f76707" }}>*</span></label>
+            <RadioGroup name="role" options={["아이디어·분석을 담당한다","진행·발표를 주도한다","분위기를 띄우고 중재한다","꼼꼼히 정리·기록한다","자료 조사·배경 지식을 담당한다"]} icons={["🧠","🔥","🎉","📝","🌍"]} />
+          </div>
+          <div style={{ marginBottom: 20 }}>
+            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 8 }}>모둠에서 나는? <span style={{ color: "#f76707" }}>*</span></label>
+            <RadioGroup name="lead" options={["리드하는 편이다","따라가는 편이다","상황에 따라 다르다"]} />
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            <Btn secondary onClick={() => setStep(2)}>← 이전</Btn>
+            <Btn onClick={() => setStep(4)}>다음 →</Btn>
+          </div>
+        </>
+      )}
+
+      {step === 4 && (
+        <>
+          <div style={{ padding: "10px 14px", background: "#e8edff", borderRadius: 10, fontSize: 13, color: "#3b5bdb", marginBottom: 16 }}>
+            💡 이 정보는 모둠 구성 참고용이에요. 반드시 반영되지는 않아요!
+          </div>
+          {[["friend1","오늘 가장 많이 이야기한 친구 이름"],["friend2","같은 팀이 되고 싶은 친구 이름"],["avoid","함께하면 힘들 것 같은 친구 이름 (선생님만 봐요)"]].map(([k, label]) => (
+            <div key={k} style={{ marginBottom: 14 }}>
+              <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 6 }}>{label}</label>
+              <input value={form[k]} onChange={e => set(k, e.target.value)} placeholder="이름 (없으면 비워도 돼요)"
+                style={{ width: "100%", padding: "10px 14px", borderRadius: 10, border: "1.5px solid #e2e8f0", fontSize: 14, fontFamily: "inherit", outline: "none" }} />
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+            <Btn secondary onClick={() => setStep(3)}>← 이전</Btn>
+            <Btn onClick={submit}>✅ 제출하기</Btn>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── SHEET TAB ──────────────────────────────────────────────
+function SheetTab({ students, setStudents, onGoResult }) {
+  const updateGrade = (id, val) => setStudents(prev => prev.map(s => s.id === id ? { ...s, grade: val } : s));
+  const updateTeam = (id, val) => setStudents(prev => prev.map(s => s.id === id ? { ...s, team: val ? parseInt(val) : null } : s));
+
+  const autoAssign = () => {
+    let updated = [...students];
+    GRADES.forEach(g => {
+      const group = updated.filter(s => s.grade === g).sort(() => Math.random() - .5);
+      group.forEach((s, i) => { s.team = (i % 6) + 1; });
+    });
+    // Fix leader conflicts
+    for (let t = 1; t <= 6; t++) {
+      let leaders = updated.filter(s => s.team === t && s.lead === "리드");
+      while (leaders.length > 1) {
+        const out = leaders.pop();
+        const swapIn = updated.find(s => s.team !== t && s.lead !== "리드" && s.grade === out.grade);
+        if (swapIn) { const old = swapIn.team; swapIn.team = t; out.team = old; leaders = updated.filter(s => s.team === t && s.lead === "리드"); }
+        else break;
+      }
     }
-    div[data-testid="stRadio"] > div[role="radiogroup"] > label:hover { border-color: #557C64; background-color: #F7F9F8; }
-    </style>
-    """, unsafe_allow_html=True)
+    setStudents(updated);
+  };
 
-# --- 3. [핵심] 모델 자동 감지 함수 ---
-def get_best_available_model():
-    try:
-        available_models = [m.name for m in genai.list_models() if 'generateContent' in m.supported_generation_methods]
-        priority_list = [
-            "models/gemini-1.5-flash", "models/gemini-1.5-flash-latest",
-            "models/gemini-1.5-pro", "models/gemini-1.5-pro-latest", "models/gemini-pro"
-        ]
-        for model_name in priority_list:
-            if model_name in available_models: return model_name
-        return available_models[0] if available_models else "gemini-pro"
-    except:
-        return "gemini-pro"
+  const conflicts = students.filter(s => {
+    if (!s.team || s.lead !== "리드") return false;
+    return students.filter(t => t.team === s.team && t.lead === "리드").length > 1;
+  }).length;
 
-# --- 4. API 키 설정 ---
-try:
-    api_key = st.secrets["GOOGLE_API_KEY"]
-except Exception:
-    api_key = None
+  const submitted = 0; // demo
 
-# --- 5. 헤더 영역 ---
-st.title("✍️ 2025 국어 세특 메이트")
-st.markdown("<p class='subtitle'>1학기 요약 & 2학기 수행평가(비평문/문학재구성/주제탐구) 반영</p>", unsafe_allow_html=True)
-st.divider()
+  return (
+    <div>
+      {/* Stats */}
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+        {[["전체 학생", students.length, "#3b5bdb"],["팀 수", 6, "#2f9e44"],["조정 필요", conflicts, conflicts > 0 ? "#f76707" : "#2f9e44"]].map(([label, val, color]) => (
+          <div key={label} style={{ flex: 1, minWidth: 90, background: "#fff", borderRadius: 12, padding: 16, boxShadow: "0 4px 24px rgba(59,91,219,.08)", textAlign: "center" }}>
+            <div style={{ fontSize: 28, fontWeight: 700, color }}>{val}</div>
+            <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{label}</div>
+          </div>
+        ))}
+      </div>
 
-if not api_key:
-    with st.expander("🔐 관리자 설정 (API Key 입력)"):
-        api_key = st.text_input("Google API Key", type="password")
+      {/* Alert */}
+      {conflicts > 0 && (
+        <div style={{ padding: "10px 14px", background: "#fff4e6", borderRadius: 10, fontSize: 13, color: "#e8590c", borderLeft: "3px solid #e8590c", marginBottom: 16 }}>
+          ⚠️ 리더형이 같은 팀에 중복된 경우가 {conflicts}건 있어요. 자동 팀 배정을 다시 시도하거나 직접 조정해주세요.
+        </div>
+      )}
 
-st.markdown("""
-<div class="guide-box">
-    <b>💡 2학기 커리큘럼 자동 반영</b><br>
-    2학기 입력창에 소재만 적으면, AI가 아래 국어과 수행평가 활동으로 연결하여 작성합니다.<br>
-    1. 📰 <b>비평문/칼럼 쓰기</b> (사회 현상 비판적 독해)<br>
-    2. 📚 <b>문학작품 재구성 & 매체 창작</b> (카드뉴스/영상 기획)<br>
-    3. 🗣️ <b>심화 주제 탐구 및 발표</b> (화법과 작문/언어와 매체 연계)
-</div>
-""", unsafe_allow_html=True)
+      <div style={{ background: "#fff", borderRadius: 16, padding: 20, boxShadow: "0 4px 24px rgba(59,91,219,.08)" }}>
+        <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 14 }}>📊 학생 목록 & 팀 배정</div>
 
-# --- 6. 입력 영역 ---
-col1, col2 = st.columns(2)
+        {/* Toolbar */}
+        <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+          {[
+            { label: "⚡ 자동 팀 배정", fn: autoAssign, primary: true },
+            { label: "🎯 모둠 결과 보기", fn: onGoResult, success: true },
+            { label: "🔄 초기화", fn: () => setStudents(prev => prev.map(s => ({ ...s, team: null }))), },
+          ].map(({ label, fn, primary, success }) => (
+            <button key={label} onClick={fn} style={{
+              padding: "8px 14px", borderRadius: 8, border: "1.5px solid",
+              borderColor: primary ? "#3b5bdb" : success ? "#2f9e44" : "#e2e8f0",
+              background: primary ? "#3b5bdb" : success ? "#2f9e44" : "#fff",
+              color: primary || success ? "#fff" : "#374151",
+              cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "inherit",
+            }}>{label}</button>
+          ))}
+        </div>
 
-with col1:
-    st.markdown('<p class="semester-header">📝 1학기 (요약)</p>', unsafe_allow_html=True)
-    input_sem1 = st.text_area("1학기", height=220, placeholder="기존 내용을 입력하면 중복을 피해서 요약합니다.", label_visibility="collapsed")
+        {/* Table */}
+        <div style={{ overflowX: "auto", borderRadius: 10, border: "1.5px solid #e2e8f0" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 640 }}>
+            <thead>
+              <tr style={{ background: "#f8fafc" }}>
+                {["번호","이름","등급","성향","영어강점","리드","팀"].map(h => (
+                  <th key={h} style={{ padding: "10px 12px", textAlign: "left", fontWeight: 600, color: "#6b7280", fontSize: 12, borderBottom: "1.5px solid #e2e8f0", whiteSpace: "nowrap" }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {students.map(s => {
+                const isConflict = s.lead === "리드" && s.team && students.filter(t => t.team === s.team && t.lead === "리드").length > 1;
+                return (
+                  <tr key={s.id} style={{ background: isConflict ? "#fff5f5" : "transparent" }}>
+                    <td style={{ padding: "8px 12px", borderBottom: "1px solid #f1f5f9", color: "#6b7280" }}>{s.num}</td>
+                    <td style={{ padding: "8px 12px", borderBottom: "1px solid #f1f5f9", fontWeight: 600 }}>{s.name}</td>
+                    <td style={{ padding: "8px 12px", borderBottom: "1px solid #f1f5f9" }}>
+                      <select value={s.grade} onChange={e => updateGrade(s.id, e.target.value)}
+                        style={{ border: "none", background: GRADE_STYLES[s.grade]?.bg, color: GRADE_STYLES[s.grade]?.color, fontWeight: 700, borderRadius: 20, padding: "2px 8px", cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>
+                        {GRADES.map(g => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                    </td>
+                    <td style={{ padding: "8px 12px", borderBottom: "1px solid #f1f5f9" }}>
+                      <span style={{ background: ROLE_STYLES[s.role]?.bg, color: ROLE_STYLES[s.role]?.color, borderRadius: 20, padding: "2px 9px", fontSize: 12, fontWeight: 500 }}>{s.role}</span>
+                    </td>
+                    <td style={{ padding: "8px 12px", borderBottom: "1px solid #f1f5f9", color: "#374151" }}>{s.skill}</td>
+                    <td style={{ padding: "8px 12px", borderBottom: "1px solid #f1f5f9", color: isConflict ? "#e03131" : "#374151", fontWeight: isConflict ? 700 : 400 }}>{s.lead}</td>
+                    <td style={{ padding: "8px 12px", borderBottom: "1px solid #f1f5f9" }}>
+                      <select value={s.team || ""} onChange={e => updateTeam(s.id, e.target.value)}
+                        style={{ border: "1.5px solid #e2e8f0", borderRadius: 8, padding: "3px 8px", cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>
+                        <option value="">-</option>
+                        {[1,2,3,4,5,6].map(t => <option key={t} value={t}>{t}팀</option>)}
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
 
-with col2:
-    st.markdown('<p class="semester-header">✨ 2학기 (수행평가 연계)</p>', unsafe_allow_html=True)
-    input_sem2 = st.text_area("2학기", height=220, placeholder="예: '광장' 읽고 현대적 시각으로 재해석 / AI 윤리 관련 칼럼 분석 / 진로 관련 화법 발표", label_visibility="collapsed")
+// ─── RESULT TAB ─────────────────────────────────────────────
+function ResultTab({ students }) {
+  const assigned = students.filter(s => s.team);
+  if (assigned.length === 0) return (
+    <div style={{ padding: "14px 16px", background: "#e8edff", borderRadius: 10, fontSize: 14, color: "#3b5bdb" }}>
+      💡 교사 시트에서 "자동 팀 배정" 후 "모둠 결과 보기"를 눌러주세요.
+    </div>
+  );
 
-# --- 7. 옵션 설정 ---
-st.markdown("### 🎨 작성 모드 & 키워드")
-mode = st.radio(
-    "작성 모드",
-    ["✨ 풍성하게 (과정/성장 중심)", "🛡️ 엄격하게 (팩트/결과 중심)"],
-    horizontal=True, label_visibility="collapsed"
-)
+  return (
+    <div>
+      <div style={{ padding: "10px 14px", background: "#ebfbee", borderRadius: 10, fontSize: 13, color: "#2f9e44", borderLeft: "3px solid #2f9e44", marginBottom: 20 }}>
+        ✅ 모둠 구성이 완료되었습니다! 아래 팀 카드를 학생들에게 보여주세요.
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 16 }}>
+        {[1,2,3,4,5,6].map((t, ti) => {
+          const members = students.filter(s => s.team === t);
+          if (!members.length) return null;
+          const c = TEAM_COLORS[ti];
+          return (
+            <div key={t} style={{ background: "#fff", borderRadius: 14, padding: 20, boxShadow: "0 4px 24px rgba(0,0,0,.07)", borderTop: `4px solid ${c.border}` }}>
+              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 14 }}>
+                {c.emoji} {t}팀 <span style={{ fontWeight: 400, color: "#6b7280", fontSize: 13 }}>({members.length}명)</span>
+              </div>
+              {members.map(m => (
+                <div key={m.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #f1f5f9" }}>
+                  <div>
+                    <span style={{ fontWeight: 600, fontSize: 14 }}>{m.name}</span>
+                    <span style={{ color: "#9ca3af", fontSize: 12, marginLeft: 6 }}>{m.num}번</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
+                    <span style={{ background: GRADE_STYLES[m.grade]?.bg, color: GRADE_STYLES[m.grade]?.color, borderRadius: "50%", width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{m.grade}</span>
+                    <span style={{ background: ROLE_STYLES[m.role]?.bg, color: ROLE_STYLES[m.role]?.color, borderRadius: 20, padding: "2px 8px", fontSize: 11, fontWeight: 500 }}>{m.role}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
-# 국어과 역량에 맞춘 태그로 변경
-filter_options = ["📂 문학적 감수성", "✍️ 논리적 글쓰기", "🗣️ 의사소통 능력", "🔍 비판적 독해", "📰 매체 리터러시", "🧠 창의적 사고", "🔗 진로 연계 독서"]
-try:
-    selected_tags = st.pills("강조 키워드", filter_options, selection_mode="multi", label_visibility="collapsed")
-except:
-    selected_tags = st.multiselect("강조 키워드", filter_options, label_visibility="collapsed")
+// ─── MAIN ────────────────────────────────────────────────────
+export default function App() {
+  const [tab, setTab] = useState("form");
+  const [students, setStudents] = useState(makeSampleStudents());
+  const [submissions, setSubmissions] = useState(0);
 
-# --- 8. 실행 로직 ---
-st.markdown("")
-if st.button("✨ 커리큘럼 기반 세특 생성", use_container_width=True):
-    if not api_key:
-        st.error("⚠️ API Key가 없습니다.")
-    elif not input_sem1 and not input_sem2:
-        st.warning("⚠️ 내용을 입력해주세요.")
-    else:
-        with st.spinner(f"2학기 수행평가 기준에 맞춰 '{mode.split()[1]}' 모드로 작성 중..."):
-            try:
-                genai.configure(api_key=api_key)
-                target_model_name = get_best_available_model()
-                
-                # 모드별 설정
-                if "풍성하게" in mode:
-                    temp = 0.8
-                    style_instruction = "활동의 동기, 구체적인 탐구 과정, 이를 통해 확장된 문학적/비판적 사고력이 유기적으로 연결되도록 교육적 성장이 돋보이게 서술."
-                else:
-                    temp = 0.3
-                    style_instruction = "미사여구를 배제하고 '무엇을 읽고, 무엇을 분석하여, 어떤 매체물을 제작함'과 같이 객관적 사실 위주로 건조하게 서술."
+  const handleFormSubmit = (data) => { setSubmissions(n => n + 1); };
+  const goResult = () => setTab("result");
 
-                tags_str = f"2학기 핵심역량: {', '.join(selected_tags)}" if selected_tags else ""
+  const TABS = [
+    { key: "form", label: "📋 학생 설문 폼" },
+    { key: "sheet", label: "📊 교사 시트" },
+    { key: "result", label: "🎯 모둠 결과" },
+  ];
 
-                # [핵심] 프롬프트 엔지니어링 (국어과로 변경)
-                prompt = f"""
-                당신은 고등학교 국어 교사입니다. 학생의 1학기 내용을 고려하여 2학기 세특을 작성해야 합니다.
+  return (
+    <div style={{ fontFamily: "'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif", background: "#f0f4ff", minHeight: "100vh", padding: "28px 16px 60px" }}>
+      <div style={{ maxWidth: 900, margin: "0 auto" }}>
+        <div style={{ marginBottom: 24 }}>
+          <h1 style={{ fontSize: 22, fontWeight: 700, color: "#3b5bdb", marginBottom: 4 }}>🏫 영어 모둠 구성 도구</h1>
+          <p style={{ fontSize: 13, color: "#6b7280" }}>학생 성향 파악 → 자동 팀 배분 → 결과 확인까지 한 번에</p>
+        </div>
 
-                # [2학기 필수 커리큘럼 및 평가 기준]
-                사용자가 입력한 내용이 아래 활동 중 어디에 해당하는지 파악하여 국어 교육학적 관점에서 전문적으로 서술하세요.
-                1. **[Critical Writing]**: 사회 현상이나 관심 분야 관련 칼럼/사설을 읽고, 비판적 관점에서 자신의 견해를 담은 비평문(Column) 작성.
-                2. **[Literature & Media]**: 문학 작품(소설/시)을 감상하고, 이를 현대적 관점에서 재해석하거나 매체(카드뉴스/영상 기획안)로 변환하여 창작.
-                3. **[In-depth Speaking]**: 화법과 작문 활동으로, 특정 주제에 대해 자료를 수집·분석하여 논리적으로 발표하거나 토론에 참여.
-                4. **[Attitude]**: 경청하는 태도, 공감적 대화, 수업 참여도.
+        {/* Tabs */}
+        <div style={{ display: "flex", gap: 8, marginBottom: 24, flexWrap: "wrap" }}>
+          {TABS.map(({ key, label }) => (
+            <button key={key} onClick={() => setTab(key)} style={{
+              padding: "9px 20px", borderRadius: 30, border: `2px solid ${tab === key ? "#3b5bdb" : "#e2e8f0"}`,
+              background: tab === key ? "#3b5bdb" : "#fff", color: tab === key ? "#fff" : "#6b7280",
+              cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "inherit", transition: "all .2s",
+            }}>{label}</button>
+          ))}
+        </div>
 
-                # [입력 데이터]
-                - 1학기 내용: {input_sem1}
-                - 2학기 관찰: {input_sem2}
-                - {tags_str}
+        {tab === "form" && <FormTab onSubmit={handleFormSubmit} />}
+        {tab === "sheet" && <SheetTab students={students} setStudents={setStudents} onGoResult={goResult} />}
+        {tab === "result" && <ResultTab students={students} />}
+      </div>
+    </div>
+  );
+}
 
-                # [작성 미션]
-                1. **중복 회피(Anti-Overlap)**: 1학기에 언급된 문학 작품이나 활동 방식이 2학기에 반복되지 않게 하세요. 
-                   (예: 1학기에 '고전 소설'을 했다면 2학기엔 '현대 소설'이나 '비문학'으로 초점을 바꾸거나, 감상의 깊이를 심화시키세요.)
-                2. **분량 통제**: 1학기(요약) + 2학기(생성) = **총 450~490자 (공백 포함)**.
-                3. **스타일**: {style_instruction}
-                4. **문체**: '~함', '~임', '~보임', '~분석함', '~제시함' (생기부 표준).
-
-                # [출력 형식]
-                ---1학기---
-                (1학기 요약 내용)
-                ---2학기---
-                (2학기 생성 내용)
-                """
-
-                model = genai.GenerativeModel(target_model_name, generation_config=genai.types.GenerationConfig(temperature=temp))
-                response = model.generate_content(prompt)
-                full_text = response.text
-
-                if "---2학기---" in full_text:
-                    parts = full_text.split("---2학기---")
-                    sem1_res = parts[0].replace("---1학기---", "").strip()
-                    sem2_res = parts[1].strip()
-                else:
-                    sem1_res = full_text.replace("---1학기---", "").strip()
-                    sem2_res = ""
-
-                total_len = len(sem1_res + sem2_res)
-                
-                st.success("작성 완료!")
-                st.markdown(f"<div class='count-box'>📊 총 {total_len}자 (목표: 500자 미만)</div>", unsafe_allow_html=True)
-
-                r1, r2 = st.columns(2)
-                with r1:
-                    st.info("📉 1학기 (중복제거/요약)")
-                    st.text_area("1학기 결과", value=sem1_res, height=350)
-                with r2:
-                    st.success(f"📈 2학기 ({mode.split()[1]})")
-                    st.text_area("2학기 결과", value=sem2_res, height=350)
-
-            except Exception as e:
-                st.error(f"오류가 발생했습니다: {e}")
